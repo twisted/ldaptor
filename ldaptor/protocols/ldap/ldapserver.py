@@ -1,6 +1,7 @@
 """LDAP protocol server"""
 
 from ldaptor import interfaces, delta
+from ldaptor._encoder import to_unicode
 from ldaptor.protocols import pureldap, pureber
 from ldaptor.protocols.ldap import distinguishedname, ldaperrors
 from twisted.python import log
@@ -9,6 +10,28 @@ from twisted.internet import protocol, defer
 
 class LDAPServerConnectionLostException(ldaperrors.LDAPException):
     pass
+
+
+def _selectAttribute(entry, name):
+    """
+    Return (description, values) for a requested attribute, or None.
+
+    Supports the ;binary transfer option (RFC 4522): "userCertificate;binary"
+    also finds values stored as "userCertificate" and vice versa, and the
+    reply then uses the ;binary description. Stored values are sent as-is,
+    so binary attributes should hold the raw BER/DER bytes.
+    """
+    if name in entry:
+        return name, entry.get(name)
+    text = to_unicode(name)
+    if text.lower().endswith(";binary"):
+        base, binary = text[: -len(";binary")], text
+    else:
+        base, binary = text, text + ";binary"
+    for key in (base, binary):
+        if key in entry:
+            return binary, entry.get(key)
+    return None
 
 
 class BaseLDAPServer(protocol.Protocol):
@@ -265,7 +288,9 @@ class LDAPServer(BaseLDAPServer):
             requested_attribs = request.attributes
             if len(requested_attribs) > 0 and b"*" not in requested_attribs:
                 filtered_attribs = [
-                    (k, entry.get(k)) for k in requested_attribs if k in entry
+                    found
+                    for found in (_selectAttribute(entry, k) for k in requested_attribs)
+                    if found is not None
                 ]
             else:
                 filtered_attribs = entry.items()

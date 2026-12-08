@@ -68,6 +68,11 @@ Fixes
   and VLV work through the proxy. ``BaseLDAPServer.queue`` and the
   ``reply`` callback passed to ``handle_*`` methods accept optional
   response controls (#163, #236).
+- The server supports the ``;binary`` transfer option (RFC 4522) in
+  search attribute lists: requesting ``userCertificate;binary`` returns
+  values stored as ``userCertificate`` (and vice versa) under the
+  ``;binary`` description, so certificate clients that follow RFC 4523
+  get them. Store such values as raw DER bytes (#241).
 - ``search`` on the in-memory and LDIF-tree back ends now honours
   ``derefAliases`` (RFC 4511 section 4.5.1.3) instead of ignoring it:
   alias entries are followed to their ``aliasedObjectName`` when finding
