@@ -19,7 +19,9 @@ jobs:
           - os: macOS-latest
             tox-skip-env: pypy3.*
           - os: windows-latest
-            tox-skip-env: pypy3.*
+            # py312 skipped until Twisted fixes filepath.py's
+            # `sys.version_info <= (3, 12)` check (PureWindowsPath NameError).
+            tox-skip-env: (pypy3|py312).*
 
     steps:
       - name: Checkout
