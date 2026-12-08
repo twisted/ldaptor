@@ -1,5 +1,7 @@
 """LDAP protocol client"""
 
+import warnings
+
 from ldaptor.protocols import pureldap, pureber
 from ldaptor.protocols.ldap import ldaperrors
 
@@ -281,19 +283,37 @@ class LDAPClient(protocol.Protocol):
         self.transport.startTLS(ctx)
         return self
 
-    def startTLS(self, ctx=None):
+    def startTLS(self, ctx=None, hostname=None):
         """
         Start Transport Layer Security.
 
         It is the callers responsibility to make sure other things
         are not happening at the same time.
 
-        @todo: server hostname check, see rfc2830 section 3.6.
+        @param ctx: TLS client connection creator / context factory to
+            use, e.g. from L{twisted.internet.ssl.optionsForClientTLS}.
+            Takes precedence over C{hostname}.
+        @param hostname: the server's hostname. When given (and C{ctx}
+            isn't), the server certificate is verified against the
+            platform trust store and must match this name
+            (RFC 4513 section 3.1.3).
         @return: a deferred that will complete when the TLS handshake is
         complete.
         """
         if ctx is None:
-            ctx = ssl.ClientContextFactory()
+            if hostname is not None:
+                ctx = ssl.optionsForClientTLS(hostname)
+            else:
+                # ponytail: kept for compatibility; make this an error in a
+                # later release once callers pass hostname or ctx.
+                warnings.warn(
+                    "startTLS() without ctx or hostname does not verify the "
+                    "server certificate and is open to man-in-the-middle "
+                    "attacks; pass hostname= (or ctx=) to verify it.",
+                    DeprecationWarning,
+                    stacklevel=2,
+                )
+                ctx = ssl.ClientContextFactory()
         # we always delay by one event loop iteration to make
         # sure the previous handler has exited and self.onwire
         # has been cleaned up

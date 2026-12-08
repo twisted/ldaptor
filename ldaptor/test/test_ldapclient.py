@@ -178,6 +178,50 @@ class SendTests(unittest.TestCase):
         d.addErrback(cb_)
         return d
 
+    def _startTLS_ctx(self, **kwargs):
+        """
+        Run startTLS to a successful response and return the context
+        handed to the transport.
+        """
+        clock = Clock()
+        self.patch(ldapclient, "reactor", clock)
+        client, transport = self.create_test_client()
+        started = []
+        transport.startTLS = started.append
+        d = client.startTLS(**kwargs)
+        clock.advance(1)
+        response = pureldap.LDAPMessage(pureldap.LDAPStartTLSResponse(0))
+        response.id -= 1
+        client.dataReceived(response.toWire())
+        self.assertIs(self.successResultOf(d), client)
+        self.assertEqual(len(started), 1)
+        return started[0]
+
+    def test_startTLS_hostname_verifies(self):
+        """
+        With hostname, startTLS verifies the certificate via
+        optionsForClientTLS for that name (#251).
+        """
+        self.patch(ldapclient.ssl, "optionsForClientTLS", lambda h: ("verify", h))
+        ctx = self._startTLS_ctx(hostname="ldap.example.com")
+        self.assertEqual(ctx, ("verify", "ldap.example.com"))
+        self.assertEqual(self.flushWarnings(), [])
+
+    def test_startTLS_ctx_wins(self):
+        sentinel = object()
+        self.assertIs(self._startTLS_ctx(ctx=sentinel, hostname="ignored"), sentinel)
+
+    def test_startTLS_unverified_warns(self):
+        """
+        Without ctx or hostname, startTLS still works unverified but
+        warns about it (#251).
+        """
+        self._startTLS_ctx()
+        warnings = self.flushWarnings()
+        self.assertEqual(len(warnings), 1)
+        self.assertIs(warnings[0]["category"], DeprecationWarning)
+        self.assertIn("man-in-the-middle", warnings[0]["message"])
+
     def test_unsolicited(self):
         client, transport = self.create_test_client()
         response = pureldap.LDAPMessage(pureldap.LDAPSearchResultDone(0), id=0)
