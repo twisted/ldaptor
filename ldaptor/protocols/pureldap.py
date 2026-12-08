@@ -41,6 +41,19 @@ def escape(s):
     return s
 
 
+def _escape_value(escaper, value):
+    """
+    Render an assertion value for a filter string. Bytes that aren't
+    valid UTF-8 (binary attributes) are written as \\XX octet escapes.
+    """
+    if isinstance(value, bytes):
+        try:
+            value = value.decode("utf-8")
+        except UnicodeDecodeError:
+            return "".join(f"\\{b:02x}" for b in value)
+    return escaper(value)
+
+
 def binary_escape(s):
     return "".join(f"\\{ord(c):02x}" for c in s)
 
@@ -573,7 +586,7 @@ class LDAPFilter_equalityMatch(LDAPAttributeValueAssertion):
             "("
             + to_unicode(self.attributeDesc.value)
             + "="
-            + self.escaper(to_unicode(self.assertionValue.value))
+            + _escape_value(self.escaper, self.assertionValue.value)
             + ")"
         )
 
@@ -582,21 +595,21 @@ class LDAPFilter_substrings_initial(LDAPString):
     tag = CLASS_CONTEXT | 0x00
 
     def asText(self):
-        return self.escaper(to_unicode(self.value))
+        return _escape_value(self.escaper, self.value)
 
 
 class LDAPFilter_substrings_any(LDAPString):
     tag = CLASS_CONTEXT | 0x01
 
     def asText(self):
-        return self.escaper(to_unicode(self.value))
+        return _escape_value(self.escaper, self.value)
 
 
 class LDAPFilter_substrings_final(LDAPString):
     tag = CLASS_CONTEXT | 0x02
 
     def asText(self):
-        return self.escaper(to_unicode(self.value))
+        return _escape_value(self.escaper, self.value)
 
 
 class LDAPBERDecoderContext_Filter_substrings(BERDecoderContext):
@@ -690,7 +703,7 @@ class LDAPFilter_greaterOrEqual(LDAPAttributeValueAssertion):
             "("
             + to_unicode(self.attributeDesc.value)
             + ">="
-            + self.escaper(to_unicode(self.assertionValue.value))
+            + _escape_value(self.escaper, self.assertionValue.value)
             + ")"
         )
 
@@ -703,7 +716,7 @@ class LDAPFilter_lessOrEqual(LDAPAttributeValueAssertion):
             "("
             + to_unicode(self.attributeDesc.value)
             + "<="
-            + self.escaper(to_unicode(self.assertionValue.value))
+            + _escape_value(self.escaper, self.assertionValue.value)
             + ")"
         )
 
@@ -723,7 +736,7 @@ class LDAPFilter_approxMatch(LDAPAttributeValueAssertion):
             "("
             + to_unicode(self.attributeDesc.value)
             + "~="
-            + self.escaper(to_unicode(self.assertionValue.value))
+            + _escape_value(self.escaper, self.assertionValue.value)
             + ")"
         )
 
@@ -866,7 +879,7 @@ class LDAPFilter_extensibleMatch(LDAPMatchingRuleAssertion):
             + (":dn" if self.dnAttributes and self.dnAttributes.value else "")
             + ((":" + to_unicode(self.matchingRule.value)) if self.matchingRule else "")
             + ":="
-            + self.escaper(to_unicode(self.matchValue.value))
+            + _escape_value(self.escaper, self.matchValue.value)
             + ")"
         )
 

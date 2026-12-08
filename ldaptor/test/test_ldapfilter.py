@@ -169,10 +169,28 @@ class RFC2254Examples(unittest.TestCase):
         text = r"(sn=Lu\c4\8di\c4\87)"
         filt = pureldap.LDAPFilter_equalityMatch(
             attributeDesc=pureldap.LDAPAttributeDescription(value="sn"),
-            assertionValue=pureldap.LDAPAssertionValue(value="Lu\xc4\x8di\xc4\x87"),
+            # RFC 4515 section 4: escapes are UTF-8 octets, so this is "Lučić".
+            assertionValue=pureldap.LDAPAssertionValue(value="Lu\u010di\u0107"),
         )
         self.assertEqual(ldapfilter.parseFilter(text), filt)
-        # self.assertEqual(filt.asText(), text)
+
+    def test_escape_binary_not_utf8(self):
+        """
+        Escaped octets that aren't valid UTF-8 go on the wire unchanged
+        instead of being UTF-8 encoded a second time (#160).
+        """
+        text = r"(objectGUID=\be\ef)"
+        filt = ldapfilter.parseFilter(text)
+        self.assertEqual(filt.assertionValue.value, b"\xbe\xef")
+        self.assertTrue(filt.toWire().endswith(b"\x04\x02\xbe\xef"))
+        self.assertEqual(filt.asText(), text)
+
+    def test_escape_binary_substring(self):
+        filt = ldapfilter.parseFilter(r"(objectGUID=\be*\ef)")
+        initial, final = filt.substrings
+        self.assertEqual(initial.value, b"\xbe")
+        self.assertEqual(final.value, b"\xef")
+        self.assertEqual(filt.asText(), r"(objectGUID=\be*\ef)")
 
 
 class TestValid(unittest.TestCase):

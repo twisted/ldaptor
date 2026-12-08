@@ -38,6 +38,11 @@ Tooling
 Fixes
 ~~~~~
 
+- ``parseFilter`` now treats ``\XX`` escapes as raw octets (RFC 4515)
+  instead of Unicode code points, so binary values such as
+  ``(objectGUID=\be\ef)`` are no longer UTF-8 encoded a second time on
+  the wire. Values that aren't valid UTF-8 are kept as ``bytes``, and
+  ``asText`` renders them back as ``\XX`` escapes (#160).
 - The Deferred returned from ``send_multiResponse`` and
   ``send_multiResponse_ex`` is now fired after the final response is
   handled (#239).
