@@ -70,6 +70,7 @@ from pyparsing import (
     delimitedList,
 )
 
+import re
 import string
 
 filter_ = Forward()
@@ -81,18 +82,31 @@ attr.leaveWhitespace()
 attr.setName("attr")
 hexdigits = Word(string.hexdigits, exact=2)
 hexdigits.setName("hexdigits")
-escaped = Suppress(Literal("\\")) + hexdigits
+# Escapes stay as raw "\\XX" text here; _p_value turns them into octets.
+escaped = Combine(Literal("\\") + hexdigits)
 escaped.setName("escaped")
 
 
-def _p_escaped(s, l, t):
-    text = t[0]
-    return chr(int(text, 16))
+def _p_value(s, l, t):
+    """
+    Unescape a filter value (RFC 4515): each \\XX is one octet and the
+    rest is UTF-8 text. Returns str when the octets are valid UTF-8,
+    otherwise bytes (e.g. binary attributes such as objectGUID).
+    """
+    parts = re.split(r"\\([0-9a-fA-F]{2})", t[0])
+    raw = b"".join(
+        bytes([int(part, 16)]) if i % 2 else part.encode("utf-8")
+        for i, part in enumerate(parts)
+    )
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw
 
 
-escaped.setParseAction(_p_escaped)
 value = Combine(OneOrMore(CharsNotIn("*()\\\0") | escaped))
 value.setName("value")
+value.setParseAction(_p_value)
 equal = Literal("=")
 equal.setParseAction(lambda s, l, t: pureldap.LDAPFilter_equalityMatch)
 approx = Literal("~=")
@@ -120,7 +134,7 @@ simple.setParseAction(_p_simple)
 present = attr + "=*"
 present.setParseAction(lambda s, l, t: pureldap.LDAPFilter_present(t[0]))
 initial = value.copy()
-initial.setParseAction(lambda s, l, t: pureldap.LDAPFilter_substrings_initial(t[0]))
+initial.addParseAction(lambda s, l, t: pureldap.LDAPFilter_substrings_initial(t[0]))
 initial.setName("initial")
 any_value = value + Suppress(Literal("*"))
 any_value.setParseAction(lambda s, l, t: pureldap.LDAPFilter_substrings_any(t[0]))
@@ -128,7 +142,7 @@ any = Suppress(Literal("*")) + ZeroOrMore(any_value)
 any.setName("any")
 final = value.copy()
 final.setName("final")
-final.setParseAction(lambda s, l, t: pureldap.LDAPFilter_substrings_final(t[0]))
+final.addParseAction(lambda s, l, t: pureldap.LDAPFilter_substrings_final(t[0]))
 substring = (
     attr + Suppress(Literal("=")) + Group(Optional(initial) + any + Optional(final))
 )
@@ -252,6 +266,7 @@ def parseFilter(s):
 
 
 maybeSubString_value = Combine(OneOrMore(CharsNotIn("*\\\0") | escaped))
+maybeSubString_value.setParseAction(_p_value)
 
 maybeSubString_simple = maybeSubString_value.copy()
 
@@ -263,7 +278,7 @@ def _p_maybeSubString_simple(s, l, t):
     )
 
 
-maybeSubString_simple.setParseAction(_p_maybeSubString_simple)
+maybeSubString_simple.addParseAction(_p_maybeSubString_simple)
 
 maybeSubString_present = Literal("*")
 
