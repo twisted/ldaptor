@@ -340,6 +340,14 @@ class TestInMemoryDatabase(unittest.TestCase):
             self.foo["userPassword"], [b"{SSHA}0n/Iw1NhUOKyaI9gm9v5YsO3ZInySg=="]
         )
 
+    def test_setPassword_scheme(self):
+        """passwordScheme picks the hash setPassword writes (#36)."""
+        self.foo.passwordScheme = "ldap_salted_sha512"
+        self.foo.setPassword(b"s3krit")
+        (stored,) = self.foo["userPassword"]
+        self.assertTrue(stored.startswith(b"{SSHA512}"))
+        self.successResultOf(self.foo.bind(b"s3krit"))
+
     def test_setPassword_noSalt(self):
         self.foo.setPassword(b"s3krit")
         self.assertTrue("userPassword" in self.foo)
