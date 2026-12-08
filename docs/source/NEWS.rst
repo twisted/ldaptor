@@ -68,6 +68,11 @@ Fixes
   and VLV work through the proxy. ``BaseLDAPServer.queue`` and the
   ``reply`` callback passed to ``handle_*`` methods accept optional
   response controls (#163, #236).
+- ``search`` on the in-memory and LDIF-tree back ends now honours
+  ``derefAliases`` (RFC 4511 section 4.5.1.3) instead of ignoring it:
+  alias entries are followed to their ``aliasedObjectName`` when finding
+  the base and/or while searching, with no duplicate results. Dangling
+  aliases and alias loops fail with ``aliasProblem`` (#61).
 - The Deferred returned from ``send_multiResponse`` and
   ``send_multiResponse_ex`` is now fired after the final response is
   handled (#239).
