@@ -162,6 +162,31 @@ class ProxyBase(unittest.TestCase):
             ).toWire(),
         )
 
+    def test_search_controls(self):
+        """
+        Request controls (e.g. a paged results request) are forwarded to
+        the proxied server, and response controls (the paged results
+        cookie) are relayed back to the client (#163, #236).
+        """
+        paged = b"1.2.840.113556.1.4.319"
+        requestControls = [(paged, False, b"request-cookie")]
+        responseControls = [(paged, False, b"next-page-cookie")]
+        entry = pureldap.LDAPSearchResultEntry("cn=foo,dc=example,dc=com", [])
+        done = pureldap.LDAPSearchResultDone(ldaperrors.Success.resultCode)
+        server = self.createServer([entry, (done, responseControls)])
+        server.dataReceived(
+            pureldap.LDAPMessage(
+                pureldap.LDAPSearchRequest(), controls=requestControls, id=3
+            ).toWire()
+        )
+        server.reactor.advance(1)
+        self.assertEqual(server.clientTestDriver.sentControls, [requestControls])
+        self.assertEqual(
+            server.transport.value(),
+            pureldap.LDAPMessage(entry, id=3).toWire()
+            + pureldap.LDAPMessage(done, controls=responseControls, id=3).toWire(),
+        )
+
     def test_unbind_clientUnbinds(self):
         """
         The server disconnects from the client gracefully when the

@@ -59,6 +59,7 @@ class LDAPClientTestDriver:
 
     def __init__(self, *responses):
         self.sent = []
+        self.sentControls = []
         self.responses = list(responses)
         self.connected = None
         self.transport = FakeTransport(self)
@@ -84,13 +85,17 @@ class LDAPClientTestDriver:
     ):
         d = defer.Deferred()
         self.sent.append(op)
+        self.sentControls.append(controls)
         responses = self._response()
-        response_controls = None
         while responses:
             r = responses.pop(0)
             if isinstance(r, failure.Failure):
                 d.errback(r)
                 break
+            # A response may be given as (response, controls).
+            response_controls = None
+            if isinstance(r, tuple):
+                r, response_controls = r
             if return_controls:
                 ret = handler(r, response_controls, *args, **kwargs)
             else:
@@ -115,7 +120,7 @@ class LDAPClientTestDriver:
     def send_multiResponse_ex(self, op, controls, handler, *args, **kwargs):
         return self.send_multiResponse_(op, controls, True, handler, *args, **kwargs)
 
-    def send_noResponse(self, op):
+    def send_noResponse(self, op, controls=None):
         if len(self.responses) == 0:
             msg = "Ran out of responses"
             assert op == self.fakeUnbindResponse, msg

@@ -63,6 +63,11 @@ Fixes
   (default ``userPassword``) sets which attribute both use. ``setPassword``
   no longer leaves a second ``userPassword`` attribute behind when the old
   one was stored under a ``bytes`` key (#36).
+- ``ProxyBase`` and ``Proxy`` now forward request controls to the proxied
+  server and relay response controls back to the client, so paged results
+  and VLV work through the proxy. ``BaseLDAPServer.queue`` and the
+  ``reply`` callback passed to ``handle_*`` methods accept optional
+  response controls (#163, #236).
 - The Deferred returned from ``send_multiResponse`` and
   ``send_multiResponse_ex`` is now fired after the final response is
   handled (#239).

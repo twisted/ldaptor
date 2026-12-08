@@ -38,15 +38,16 @@ class Proxy(ldapserver.BaseLDAPServer):
             d2.chainDeferred(d)
 
     def _clientQueue(self, request, controls, reply):
-        # TODO controls
         if request.needs_answer:
-            self.client.send_multiResponse(request, self._gotResponse, reply)
+            self.client.send_multiResponse_ex(
+                request, controls, self._gotResponse, reply
+            )
             # TODO handle errbacks from the deferred above
         else:
-            self.client.send_noResponse(request)
+            self.client.send_noResponse(request, controls)
 
-    def _gotResponse(self, response, reply):
-        reply(response)
+    def _gotResponse(self, response, responseControls, reply):
+        reply(response, responseControls)
 
         # TODO this is ugly
         return isinstance(

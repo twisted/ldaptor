@@ -128,8 +128,9 @@ class ProxyBase(ldapserver.BaseLDAPServer):
             request, controls = result
             if request.needs_answer:
                 dseq = []
-                d2 = self.client.send_multiResponse(
+                d2 = self.client.send_multiResponse_ex(
                     request,
+                    controls,
                     self._gotResponseFromProxiedServer,
                     reply,
                     request,
@@ -155,15 +156,20 @@ class ProxyBase(ldapserver.BaseLDAPServer):
         """
         return defer.succeed((request, controls))
 
-    def _gotResponseFromProxiedServer(self, response, reply, request, controls, dseq):
+    def _gotResponseFromProxiedServer(
+        self, response, responseControls, reply, request, controls, dseq
+    ):
         """
         Returns True if this is the last response to the request.
+
+        Response controls from the proxied server (e.g. paged results
+        cookies, VLV responses) are relayed to the client unchanged.
         """
         d = defer.maybeDeferred(self.handleProxiedResponse, response, request, controls)
 
         def replyAndLinkToNextEntry(result):
             dseq.pop(0)
-            reply(result)
+            reply(result, responseControls)
             if len(dseq) > 0:
                 dseq[0].addCallback(replyAndLinkToNextEntry)
 
