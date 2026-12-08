@@ -36,7 +36,7 @@ def sshaDigest(passphrase, salt=None):
 
 def _checkPassword(password, stored):
     """
-    Check a password against a stored userPassword value in any of the
+    Check a password against a stored password value in any of the
     LDAP {SCHEME} formats passlib knows ({SSHA}, {SSHA256}, {SSHA512},
     {SHA}, {MD5}, {SMD5}, {CRYPT}...) or plaintext, in constant time.
     """
@@ -63,7 +63,9 @@ class BaseLDAPEntry(WireStrAlias):
     dn = None
     _object_class_keys = set(get_strings("objectClass"))
     _object_class_lower_keys = set(get_strings("objectclass"))
-    _user_password_keys = set(get_strings("userPassword"))
+    #: Attribute holding the password (or hash) checked by bind and
+    #: written by setPassword.
+    passwordAttribute = "userPassword"
 
     def __init__(self, dn, attributes={}):
         """
@@ -252,10 +254,9 @@ class BaseLDAPEntry(WireStrAlias):
 
     def _bind(self, password):
         password = to_bytes(password)
-        for key in self._user_password_keys:
-            for digest in self.get(key, ()):
-                if _checkPassword(password, to_bytes(digest)):
-                    return self
+        for digest in self.get(self.passwordAttribute, ()):
+            if _checkPassword(password, to_bytes(digest)):
+                return self
         raise ldaperrors.LDAPInvalidCredentials()
 
     def hasMember(self, dn):
@@ -307,8 +308,9 @@ class EditableLDAPEntry(BaseLDAPEntry):
         else:
             crypt = ldap_context.handler(self.passwordScheme).hash(newPasswd)
             crypt = crypt.encode("ascii")
-        for key in self._user_password_keys:
-            if key in self:
-                self[key] = [crypt]
-        else:
-            self[b"userPassword"] = [crypt]
+        # Drop the attribute under either key type (str or bytes) so the
+        # new value doesn't end up next to the old one.
+        for key in get_strings(self.passwordAttribute):
+            if key in self._attributes:
+                del self._attributes[key]
+        self[self.passwordAttribute] = [crypt]

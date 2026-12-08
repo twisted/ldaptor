@@ -59,7 +59,10 @@ Fixes
   ``{SSHA512}``, ``{MD5}``, ``{SMD5}``, ``{CRYPT}``...), not just ``{SSHA}``
   and plaintext, and compare them in constant time. ``setPassword`` hashes
   with the new ``passwordScheme`` class attribute, which defaults to
-  ``{SSHA}`` as before (#36).
+  ``{SSHA}`` as before. The new ``passwordAttribute`` class attribute
+  (default ``userPassword``) sets which attribute both use. ``setPassword``
+  no longer leaves a second ``userPassword`` attribute behind when the old
+  one was stored under a ``bytes`` key (#36).
 - The Deferred returned from ``send_multiResponse`` and
   ``send_multiResponse_ex`` is now fired after the final response is
   handled (#239).
