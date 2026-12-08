@@ -1,6 +1,9 @@
 import base64
+import hmac
 import random
 
+from passlib.apps import ldap_context
+from passlib.exc import MissingBackendError, UnknownHashError
 
 from twisted.internet import defer
 from twisted.python.util import InsensitiveDict
@@ -31,12 +34,38 @@ def sshaDigest(passphrase, salt=None):
     return crypt
 
 
+def _checkPassword(password, stored):
+    """
+    Check a password against a stored password value in any of the
+    LDAP {SCHEME} formats passlib knows ({SSHA}, {SSHA256}, {SSHA512},
+    {SHA}, {MD5}, {SMD5}, {CRYPT}...) or plaintext, in constant time.
+    """
+    if stored.startswith(b"{SSHA}"):
+        # ponytail: own check, since passlib rejects the <4 byte salts
+        # setPassword(salt=...) has always allowed.
+        try:
+            salt = base64.decodebytes(stored[len(b"{SSHA}") :])[20:]
+        except ValueError:
+            return False
+        return hmac.compare_digest(sshaDigest(password, salt), stored)
+    try:
+        return ldap_context.verify(password, stored)
+    except UnknownHashError:
+        # Unrecognised {PREFIX}: treat the value as plaintext, as before.
+        return hmac.compare_digest(password, stored)
+    except (ValueError, MissingBackendError):
+        # Malformed hash, or e.g. {CRYPT}$2b$ without the bcrypt package.
+        return False
+
+
 @implementer(interfaces.ILDAPEntry)
 class BaseLDAPEntry(WireStrAlias):
     dn = None
     _object_class_keys = set(get_strings("objectClass"))
     _object_class_lower_keys = set(get_strings("objectclass"))
-    _user_password_keys = set(get_strings("userPassword"))
+    #: Attribute holding the password (or hash) checked by bind and
+    #: written by setPassword.
+    passwordAttribute = "userPassword"
 
     def __init__(self, dn, attributes={}):
         """
@@ -225,19 +254,9 @@ class BaseLDAPEntry(WireStrAlias):
 
     def _bind(self, password):
         password = to_bytes(password)
-        for key in self._user_password_keys:
-            for digest in self.get(key, ()):
-                digest = to_bytes(digest)
-                if digest.startswith(b"{SSHA}"):
-                    raw = base64.decodebytes(digest[len(b"{SSHA}") :])
-                    salt = raw[20:]
-                    got = sshaDigest(password, salt)
-                    if got == digest:
-                        return self
-                else:
-                    # Plaintext
-                    if digest == password:
-                        return self
+        for digest in self.get(self.passwordAttribute, ()):
+            if _checkPassword(password, to_bytes(digest)):
+                return self
         raise ldaperrors.LDAPInvalidCredentials()
 
     def hasMember(self, dn):
@@ -274,14 +293,24 @@ class EditableLDAPEntry(BaseLDAPEntry):
     def delete(self):
         raise NotImplementedError()
 
+    #: passlib scheme used by setPassword, e.g. "ldap_salted_sha512" or
+    #: "ldap_bcrypt"; any of passlib.apps.ldap_context.schemes().
+    passwordScheme = "ldap_salted_sha1"
+
     def setPassword(self, newPasswd, salt=None):
         """
-        Update the password for the entry with a new password and salt passed
-        as bytes.
+        Update the password for the entry with a new password passed as
+        bytes, hashed with C{passwordScheme}. Passing C{salt} (bytes)
+        keeps the old behaviour of a {SSHA} hash with that salt.
         """
-        crypt = sshaDigest(newPasswd, salt)
-        for key in self._user_password_keys:
-            if key in self:
-                self[key] = [crypt]
+        if salt is not None:
+            crypt = sshaDigest(newPasswd, salt)
         else:
-            self[b"userPassword"] = [crypt]
+            crypt = ldap_context.handler(self.passwordScheme).hash(newPasswd)
+            crypt = crypt.encode("ascii")
+        # Drop the attribute under either key type (str or bytes) so the
+        # new value doesn't end up next to the old one.
+        for key in get_strings(self.passwordAttribute):
+            if key in self._attributes:
+                del self._attributes[key]
+        self[self.passwordAttribute] = [crypt]

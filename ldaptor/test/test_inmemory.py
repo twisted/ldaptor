@@ -7,6 +7,7 @@ from io import BytesIO
 from twisted.trial import unittest
 
 from ldaptor import inmemory, delta, testutil
+from ldaptor._encoder import to_unicode
 from ldaptor.protocols.ldap import distinguishedname, ldaperrors
 
 
@@ -339,6 +340,36 @@ class TestInMemoryDatabase(unittest.TestCase):
         self.assertEqual(
             self.foo["userPassword"], [b"{SSHA}0n/Iw1NhUOKyaI9gm9v5YsO3ZInySg=="]
         )
+
+    def test_setPassword_scheme(self):
+        """passwordScheme picks the hash setPassword writes (#36)."""
+        self.foo.passwordScheme = "ldap_salted_sha512"
+        self.foo.setPassword(b"s3krit")
+        (stored,) = self.foo["userPassword"]
+        self.assertTrue(stored.startswith(b"{SSHA512}"))
+        self.successResultOf(self.foo.bind(b"s3krit"))
+
+    def test_passwordAttribute(self):
+        """passwordAttribute picks where bind and setPassword look (#36)."""
+        self.foo.passwordAttribute = "secretHash"
+        self.foo.setPassword(b"s3krit")
+        self.assertIn("secretHash", self.foo)
+        self.assertNotIn("userPassword", self.foo)
+        self.successResultOf(self.foo.bind(b"s3krit"))
+
+    def test_setPassword_replacesBytesKey(self):
+        """
+        setPassword replaces a password stored under a bytes key instead
+        of adding a second attribute next to it.
+        """
+        self.foo[b"userPassword"] = [b"old"]
+        self.foo.setPassword(b"s3krit")
+        self.assertEqual(
+            [k for k in self.foo.keys() if to_unicode(k) == "userPassword"],
+            ["userPassword"],
+        )
+        self.successResultOf(self.foo.bind(b"s3krit"))
+        self.failureResultOf(self.foo.bind(b"old"), ldaperrors.LDAPInvalidCredentials)
 
     def test_setPassword_noSalt(self):
         self.foo.setPassword(b"s3krit")

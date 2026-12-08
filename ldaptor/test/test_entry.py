@@ -4,6 +4,8 @@ Test cases for ldaptor.entry
 
 from twisted.trial import unittest
 
+from passlib.apps import ldap_context
+
 from ldaptor import delta, entry
 from ldaptor.protocols.ldap.ldaperrors import LDAPInvalidCredentials
 
@@ -113,6 +115,32 @@ class TestBaseLDAPEntry(unittest.TestCase):
         failure = self.failureResultOf(deferred)
 
         self.assertTrue(failure.check(LDAPInvalidCredentials))
+
+    def _bind(self, stored, password):
+        sut = entry.BaseLDAPEntry(dn="dc=foo", attributes={"userPassword": [stored]})
+        return sut.bind(password)
+
+    def testBindOtherSchemes(self):
+        """
+        Hashes in the other LDAP {SCHEME} formats verify via passlib (#36).
+        """
+        for scheme in ("ldap_sha1", "ldap_salted_sha512", "ldap_sha512_crypt"):
+            stored = ldap_context.handler(scheme).hash("secret").encode("ascii")
+            self.successResultOf(self._bind(stored, b"secret"))
+            self.failureResultOf(self._bind(stored, b"wrong"), LDAPInvalidCredentials)
+
+    def testBindUnknownSchemeIsPlaintext(self):
+        """
+        A value with an unrecognised {PREFIX} is compared as plaintext,
+        as before.
+        """
+        self.successResultOf(self._bind(b"{weird}pw", b"{weird}pw"))
+        self.failureResultOf(self._bind(b"{weird}pw", b"pw"), LDAPInvalidCredentials)
+
+    def testBindMalformedHash(self):
+        """A corrupt hash fails the bind instead of raising."""
+        self.failureResultOf(self._bind(b"{SHA}!!", b"x"), LDAPInvalidCredentials)
+        self.failureResultOf(self._bind(b"{SSHA}!", b"x"), LDAPInvalidCredentials)
 
     def testGetLDIF(self):
         """
