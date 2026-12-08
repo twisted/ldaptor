@@ -73,6 +73,11 @@ Fixes
   values stored as ``userCertificate`` (and vice versa) under the
   ``;binary`` description, so certificate clients that follow RFC 4523
   get them. Store such values as raw DER bytes (#241).
+- ``search`` on the in-memory and LDIF-tree back ends now honours
+  ``derefAliases`` (RFC 4511 section 4.5.1.3) instead of ignoring it:
+  alias entries are followed to their ``aliasedObjectName`` when finding
+  the base and/or while searching, with no duplicate results. Dangling
+  aliases and alias loops fail with ``aliasProblem`` (#61).
 - The Deferred returned from ``send_multiResponse`` and
   ``send_multiResponse_ex`` is now fired after the final response is
   handled (#239).
