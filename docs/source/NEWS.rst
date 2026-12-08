@@ -35,6 +35,17 @@ Tooling
   is not affected by the setuptools NFC/NFD-normalization advisory,
   but keeping the build toolchain modern is cheap.
 
+Security
+~~~~~~~~
+
+- ``LDAPClient.startTLS`` accepts a ``hostname`` argument. When it's given,
+  the server certificate is verified against the platform trust store and
+  must match that name (via ``twisted.internet.ssl.optionsForClientTLS``).
+  Calling ``startTLS()`` without ``ctx`` or ``hostname`` still connects
+  without verification, as before, but now emits a ``DeprecationWarning``
+  because it is open to man-in-the-middle attacks. A later release will
+  require one of them (#251).
+
 Fixes
 ~~~~~
 
