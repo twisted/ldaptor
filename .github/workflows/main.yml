@@ -19,7 +19,9 @@ jobs:
           - os: macOS-latest
             tox-skip-env: pypy3.*
           - os: windows-latest
-            tox-skip-env: pypy3.*
+            # py312 skipped until Twisted fixes filepath.py's
+            # `sys.version_info <= (3, 12)` check (PureWindowsPath NameError).
+            tox-skip-env: (pypy3|py312).*
 
     steps:
       - name: Checkout
@@ -30,7 +32,6 @@ jobs:
         with:
           python-version: |
             pypy3.11
-            3.10
             3.11
             3.12
             3.13
@@ -52,7 +53,7 @@ jobs:
           TOX_SKIP_ENV: ${{ matrix.cfg.tox-skip-env }}
         run:
           tox --parallel=all
-          -e'py{310,311,312,313,314,py3}-test-{twlatest,twtrunk},publishcov,py313-linters,release'
+          -e'py{311,312,313,314,py3}-test-{twlatest,twtrunk},publishcov,py313-linters,release'
 
       - name: upload dist
         uses: actions/upload-artifact@v4

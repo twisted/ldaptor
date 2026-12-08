@@ -7,9 +7,9 @@ Changelog
 Python support
 ~~~~~~~~~~~~~~
 
-- Dropped support for end-of-life Python 3.6, 3.7, 3.8 and 3.9. (Python
+- Dropped support for end-of-life Python 3.6, 3.7, 3.8, 3.9 and 3.10. (Python
   3.5 was already flagged as removed in the 21.2.0 notes.)
-- Added support for Python 3.10, 3.11, 3.12, 3.13 and 3.14.
+- Added support for Python 3.11, 3.12, 3.13 and 3.14.
 - Fixed Python 3.12+ compatibility: replaced the removed
   ``configparser.SafeConfigParser`` with ``configparser.ConfigParser``
   in ``ldaptor.config``, and stopped a recursive ``addCleanup`` call in
