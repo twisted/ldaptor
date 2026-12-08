@@ -1059,7 +1059,8 @@ class TestSchema(unittest.TestCase):
             ],
         )
 
-        self.assertEqual(
+        # Attribute values are a set, so the server returns them unordered.
+        self.assertCountEqual(
             [to_bytes(x) for x in objectClasses],
             [
                 to_bytes(schema.ObjectClassDescription(x))
@@ -1069,5 +1070,3 @@ class TestSchema(unittest.TestCase):
                 ]
             ],
         )
-
-    testSimple.todo = "Not supported yet."
