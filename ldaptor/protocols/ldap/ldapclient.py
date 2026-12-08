@@ -291,12 +291,12 @@ class LDAPClient(protocol.Protocol):
         are not happening at the same time.
 
         @param ctx: TLS client connection creator / context factory to
-            use, e.g. from L{twisted.internet.ssl.optionsForClientTLS}.
-            Takes precedence over C{hostname}.
+        use, e.g. from L{twisted.internet.ssl.optionsForClientTLS}.
+        Takes precedence over C{hostname}.
         @param hostname: the server's hostname. When given (and C{ctx}
-            isn't), the server certificate is verified against the
-            platform trust store and must match this name
-            (RFC 4513 section 3.1.3).
+        isn't), the server certificate is verified against the
+        platform trust store and must match this name
+        (RFC 4513 section 3.1.3).
         @return: a deferred that will complete when the TLS handshake is
         complete.
         """

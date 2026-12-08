@@ -4,8 +4,22 @@ Changelog
 26.0.0 (unreleased)
 -------------------
 
+Upgrade notes
+^^^^^^^^^^^^^
+
+This is the first release since 21.2.0. Check these before upgrading:
+
+- Python 3.11 or newer and Twisted 24.7.0 or newer are required.
+- ``parseFilter`` returns ``bytes`` for assertion values whose escaped
+  octets aren't valid UTF-8, and escaped UTF-8 now decodes to the
+  intended text (``\c4\8d`` is ``č``, not two mojibake characters) (#160).
+- ``LDAPClient.startTLS()`` without ``ctx`` or ``hostname`` emits a
+  ``DeprecationWarning``; pass ``hostname=`` to verify the server
+  certificate (#251).
+- The wheel is no longer tagged ``py2.py3`` (universal).
+
 Python support
-~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^
 
 - Dropped support for end-of-life Python 3.6, 3.7, 3.8, 3.9 and 3.10. (Python
   3.5 was already flagged as removed in the 21.2.0 notes.)
@@ -16,7 +30,7 @@ Python support
   ``test_config`` that failed under 3.12's stricter cleanup semantics.
 
 Tooling
-~~~~~~~
+^^^^^^^
 
 - Modernized CI for tox 4; dropped ``tox-wheel`` / ``tox-gh-actions``;
   switched the ``release`` env from ``pep517`` to ``build``.
@@ -26,17 +40,14 @@ Tooling
   ``uv.lock``.
 - Raised the ``Twisted[tls]`` runtime floor from ``17.9.0`` (2017) to
   ``24.7.0``, aligning with modern Twisted's Python-version matrix and
-  shortening the distance users have to travel to pick up any future
-  security release (e.g. the pending DNS name-decompression DoS in
-  ``twisted.names.dns.Name.decode``, which is still upstream — bump
-  again once Twisted publishes the fix).
+  making future Twisted security releases easier to pick up.
 - Raised the sdist/wheel build floors to ``setuptools>=68.0.0`` and
   ``wheel>=0.42.0``. ldaptor's ``MANIFEST.in`` is entirely ASCII so it
   is not affected by the setuptools NFC/NFD-normalization advisory,
   but keeping the build toolchain modern is cheap.
 
 Security
-~~~~~~~~
+^^^^^^^^
 
 - ``LDAPClient.startTLS`` accepts a ``hostname`` argument. When it's given,
   the server certificate is verified against the platform trust store and
@@ -47,7 +58,7 @@ Security
   require one of them (#251).
 
 Fixes
-~~~~~
+^^^^^
 
 - ``parseFilter`` now treats ``\XX`` escapes as raw octets (RFC 4515)
   instead of Unicode code points, so binary values such as
@@ -142,7 +153,7 @@ Fixes
   ``notifyOnDisconnect`` so tests can exercise this path (#231).
 
 Docs
-~~~~
+^^^^
 
 - Rewrote the ``ldaptor_with_upn_bind`` example: the custom
   ``handle_LDAPBindRequest`` now delegates to the stock
