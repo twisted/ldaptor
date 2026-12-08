@@ -33,8 +33,6 @@ requires=
 ; * test - run trial tests
 ; * dev - run things in local dev mode
 envlist =
-    ; Twisted trunk requires Python >= 3.11.
-    py310-test-{twlatest,dev}
     py{311,312,313,314,py3}-test-{twlatest,twtrunk,dev}
     py313-linters,
     documentation,
@@ -101,5 +99,5 @@ deps =
   coverage[toml]>=5.3
 commands =
     codecov
-depends = py{,310,311,312,313,314,py3}-test-{twlatest,twtrunk,dev}
+depends = py{,311,312,313,314,py3}-test-{twlatest,twtrunk,dev}
 """
