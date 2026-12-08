@@ -570,6 +570,45 @@ class LDAPServerTest(unittest.TestCase):
             ]
         )
 
+    def _searchCert(self, stored, requested):
+        der = b"\x30\x82\x01\x0a\xff\x00"  # raw DER bytes, not text
+        self.thingie[stored] = [der]
+        self.makeSearch(
+            baseObject="cn=thingie,ou=stuff,dc=example,dc=com",
+            attributes=[requested],
+        )
+        return der
+
+    def test_search_binaryOption_storedPlain(self):
+        """
+        Requesting "userCertificate;binary" (RFC 4522) returns values
+        stored as "userCertificate" under the ;binary description (#241).
+        """
+        der = self._searchCert("userCertificate", "userCertificate;binary")
+        self.assertSearchResults(
+            [
+                {
+                    "objectName": "cn=thingie,ou=stuff,dc=example,dc=com",
+                    "attributes": [("userCertificate;binary", [der])],
+                }
+            ]
+        )
+
+    def test_search_binaryOption_storedBinary(self):
+        """
+        Requesting plain "userCertificate" finds values stored as
+        "userCertificate;binary" and keeps the ;binary description.
+        """
+        der = self._searchCert("userCertificate;binary", "userCertificate")
+        self.assertSearchResults(
+            [
+                {
+                    "objectName": "cn=thingie,ou=stuff,dc=example,dc=com",
+                    "attributes": [("userCertificate;binary", [der])],
+                }
+            ]
+        )
+
     def test_rootDSE(self):
         """Searching for a root object"""
         self.makeSearch(
