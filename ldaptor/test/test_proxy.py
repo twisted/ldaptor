@@ -94,6 +94,27 @@ class Proxy(unittest.TestCase):
             ).toWire(),
         )
 
+    def test_search_controls(self):
+        """
+        Request controls are forwarded and response controls relayed.
+        """
+        paged = b"1.2.840.113556.1.4.319"
+        requestControls = [(paged, False, b"request-cookie")]
+        responseControls = [(paged, False, b"next-page-cookie")]
+        done = pureldap.LDAPSearchResultDone(ldaperrors.Success.resultCode)
+        server = self.createServer([(done, responseControls)])
+        server.dataReceived(
+            pureldap.LDAPMessage(
+                pureldap.LDAPSearchRequest(), controls=requestControls, id=3
+            ).toWire()
+        )
+        reactor.iterate()  # TODO
+        self.assertEqual(server.client.sentControls, [requestControls])
+        self.assertEqual(
+            server.transport.value(),
+            pureldap.LDAPMessage(done, controls=responseControls, id=3).toWire(),
+        )
+
     def test_unbind_clientUnbinds(self):
         server = self.createServer(
             [

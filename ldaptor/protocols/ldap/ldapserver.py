@@ -49,10 +49,10 @@ class BaseLDAPServer(protocol.Protocol):
         """Called when TCP connection has been lost"""
         self.connected = 0
 
-    def queue(self, id, op):
+    def queue(self, id, op, controls=None):
         if not self.connected:
             raise LDAPServerConnectionLostException()
-        msg = pureldap.LDAPMessage(op, id=id)
+        msg = pureldap.LDAPMessage(op, id=id, controls=controls)
         if self.debug:
             log.msg("S->C %s" % repr(msg), debug=True)
         self.transport.write(msg.toWire())
@@ -85,9 +85,14 @@ class BaseLDAPServer(protocol.Protocol):
             errorMessage=reason.value.message,
         )
 
-    def _cbHandle(self, response, id):
-        if response is not None:
+    def _cbHandle(self, response, id, controls=None):
+        if response is None:
+            return
+        if controls is None:
+            # Keeps subclasses that override queue(id, op) working.
             self.queue(id, response)
+        else:
+            self.queue(id, response, controls)
 
     def failDefault(self, resultCode, errorMessage):
         return pureldap.LDAPExtendedResponse(
@@ -121,7 +126,9 @@ class BaseLDAPServer(protocol.Protocol):
                 handler,
                 msg.value,
                 msg.controls,
-                lambda response: self._cbHandle(response, msg.id),
+                lambda response, controls=None: self._cbHandle(
+                    response, msg.id, controls
+                ),
             )
             d.addErrback(self._cbLDAPError, name)
             d.addErrback(defer.logError)
