@@ -8,6 +8,7 @@ from twisted.trial import unittest
 
 from ldaptor import inmemory, delta, testutil
 from ldaptor._encoder import to_unicode
+from ldaptor.protocols import pureldap
 from ldaptor.protocols.ldap import distinguishedname, ldaperrors
 
 
@@ -917,3 +918,117 @@ class TestSearchAsync(unittest.TestCase):
         dns = [str(e.dn) for e in fired[0]]
         self.assertIn("dc=example,dc=com", dns)
         self.assertIn("cn=foo,dc=example,dc=com", dns)
+
+
+class TestDerefAliases(unittest.TestCase):
+    """
+    search() honours derefAliases (RFC 4511 section 4.5.1.3) (#61).
+
+    dc=example,dc=com
+      ou=people
+        cn=alice
+      ou=links
+        cn=bob      alias -> cn=alice,ou=people
+        cn=self     alias -> ou=links (points back at its own parent)
+      ou=peopleLink alias -> ou=people
+    """
+
+    def setUp(self):
+        self.root = inmemory.ReadOnlyInMemoryLDAPEntry(
+            dn=distinguishedname.DistinguishedName("dc=example,dc=com")
+        )
+        people = self.root.addChild("ou=people", {"objectClass": ["ou"]})
+        people.addChild("cn=alice", {"objectClass": ["person"], "cn": ["alice"]})
+        self.links = self.root.addChild("ou=links", {"objectClass": ["ou"]})
+        self.links.addChild("cn=bob", self._alias("cn=alice,ou=people"))
+        self.links.addChild("cn=self", self._alias("ou=links"))
+        self.peopleLink = self.root.addChild("ou=peopleLink", self._alias("ou=people"))
+
+    @staticmethod
+    def _alias(target):
+        return {
+            "objectClass": ["alias", "extensibleObject"],
+            "aliasedObjectName": [target + ",dc=example,dc=com"],
+        }
+
+    def _dns(self, base, deref, scope=pureldap.LDAP_SCOPE_wholeSubtree):
+        d = base.search(filterText="(objectClass=*)", scope=scope, derefAliases=deref)
+        return self.successResultOf(
+            d.addCallback(lambda r: [e.dn.getText() for e in r])
+        )
+
+    def test_never(self):
+        """By default aliases are returned as themselves."""
+        dns = self._dns(self.links, pureldap.LDAP_DEREF_neverDerefAliases)
+        self.assertCountEqual(
+            dns,
+            [
+                "ou=links,dc=example,dc=com",
+                "cn=bob,ou=links,dc=example,dc=com",
+                "cn=self,ou=links,dc=example,dc=com",
+            ],
+        )
+
+    def test_inSearching(self):
+        """
+        Aliases found while searching are replaced by their targets; an
+        alias back to the base doesn't duplicate or loop.
+        """
+        dns = self._dns(self.links, pureldap.LDAP_DEREF_derefInSearching)
+        self.assertCountEqual(
+            dns,
+            [
+                "ou=links,dc=example,dc=com",
+                "cn=alice,ou=people,dc=example,dc=com",
+            ],
+        )
+
+    def test_inSearching_wholeSubtreeFollowsTarget(self):
+        """With wholeSubtree the search continues under the target."""
+        dns = self._dns(self.root, pureldap.LDAP_DEREF_derefInSearching)
+        self.assertNotIn("ou=peopleLink,dc=example,dc=com", dns)
+        self.assertEqual(dns.count("cn=alice,ou=people,dc=example,dc=com"), 1)
+
+    def test_inSearching_baseNotDereferenced(self):
+        dns = self._dns(
+            self.peopleLink,
+            pureldap.LDAP_DEREF_derefInSearching,
+            scope=pureldap.LDAP_SCOPE_baseObject,
+        )
+        self.assertEqual(dns, ["ou=peopleLink,dc=example,dc=com"])
+
+    def test_findingBaseObj(self):
+        """The base alias is followed, but aliases below it are not."""
+        dns = self._dns(self.peopleLink, pureldap.LDAP_DEREF_derefFindingBaseObj)
+        self.assertCountEqual(
+            dns,
+            [
+                "ou=people,dc=example,dc=com",
+                "cn=alice,ou=people,dc=example,dc=com",
+            ],
+        )
+
+    def test_always_singleLevel(self):
+        dns = self._dns(
+            self.links,
+            pureldap.LDAP_DEREF_derefAlways,
+            scope=pureldap.LDAP_SCOPE_singleLevel,
+        )
+        self.assertCountEqual(
+            dns,
+            [
+                "cn=alice,ou=people,dc=example,dc=com",
+                "ou=links,dc=example,dc=com",
+            ],
+        )
+
+    def test_dangling(self):
+        self.links.addChild("cn=gone", self._alias("cn=nobody"))
+        d = self.links.search(derefAliases=pureldap.LDAP_DEREF_derefAlways)
+        self.failureResultOf(d, ldaperrors.LDAPAliasProblem)
+
+    def test_loop(self):
+        self.root.addChild("cn=a", self._alias("cn=b"))
+        b = self.root.addChild("cn=b", self._alias("cn=a"))
+        d = b.search(derefAliases=pureldap.LDAP_DEREF_derefFindingBaseObj)
+        self.failureResultOf(d, ldaperrors.LDAPAliasProblem)

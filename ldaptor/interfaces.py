@@ -260,8 +260,10 @@ class IConnectedLDAPEntry(Interface):
 
         @param scope: Whether to recurse into subtrees.
 
-        @param derefAliases: Whether to deref LDAP aliases. TODO write
-        better documentation.
+        @param derefAliases: When to follow alias entries to the entry
+        named by their aliasedObjectName (RFC 4511 section 4.5.1.3), one
+        of the pureldap.LDAP_DEREF_* constants: never (default), while
+        searching below the base, when finding the base, or always.
 
         @param sizeLimit: At most how many entries to return. 0 means
         unlimited.

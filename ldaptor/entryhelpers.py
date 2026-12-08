@@ -2,7 +2,7 @@ from twisted.internet import defer
 from ldaptor import delta, ldapfilter
 from ldaptor._encoder import get_strings, to_unicode
 from ldaptor.protocols import pureldap
-from ldaptor.protocols.ldap import ldapsyntax, ldaperrors
+from ldaptor.protocols.ldap import distinguishedname, ldapsyntax, ldaperrors
 
 
 def safelower(s):
@@ -248,7 +248,42 @@ class MatchMixin:
             raise ldapsyntax.MatchNotImplemented(filter)
 
 
+def _isAlias(entry):
+    return any(to_unicode(oc).lower() == "alias" for oc in entry.get("objectClass", ()))
+
+
 class SearchByTreeWalkingMixin:
+    @defer.inlineCallbacks
+    def _derefAlias(self, entry):
+        """
+        Follow an alias entry (RFC 4512 section 2.6) to the entry it names,
+        through chains of aliases. Raises LDAPAliasProblem for dangling
+        aliases and alias loops.
+        """
+        root = self
+        while root.parent() is not None:
+            root = root.parent()
+        seen = set()
+        while _isAlias(entry):
+            if entry.dn in seen:
+                raise ldaperrors.LDAPAliasProblem("alias loop at " + entry.dn.getText())
+            seen.add(entry.dn)
+            targets = list(entry.get("aliasedObjectName", ()))
+            if len(targets) != 1:
+                raise ldaperrors.LDAPAliasProblem(
+                    "alias without a single aliasedObjectName: " + entry.dn.getText()
+                )
+            target = distinguishedname.DistinguishedName(to_unicode(targets[0]))
+            try:
+                entry = yield root.lookup(target)
+            except ldaperrors.LDAPNoSuchObject:
+                raise ldaperrors.LDAPAliasProblem(
+                    "alias {} names no object {}".format(
+                        entry.dn.getText(), target.getText()
+                    )
+                )
+        return entry
+
     def search(
         self,
         filterText=None,
@@ -275,6 +310,35 @@ class SearchByTreeWalkingMixin:
             scope = pureldap.LDAP_SCOPE_wholeSubtree
         if derefAliases is None:
             derefAliases = pureldap.LDAP_DEREF_neverDerefAliases
+        derefBase = derefAliases in (
+            pureldap.LDAP_DEREF_derefFindingBaseObj,
+            pureldap.LDAP_DEREF_derefAlways,
+        )
+        derefInSearching = derefAliases in (
+            pureldap.LDAP_DEREF_derefInSearching,
+            pureldap.LDAP_DEREF_derefAlways,
+        )
+
+        if derefBase and _isAlias(self):
+            # RFC 4511 section 4.5.1.3: search from the aliased object.
+            d = self._derefAlias(self)
+            d.addCallback(
+                lambda base: base.search(
+                    filterObject=filterObject,
+                    attributes=attributes,
+                    scope=scope,
+                    derefAliases=(
+                        pureldap.LDAP_DEREF_derefInSearching
+                        if derefInSearching
+                        else pureldap.LDAP_DEREF_neverDerefAliases
+                    ),
+                    sizeLimit=sizeLimit,
+                    timeLimit=timeLimit,
+                    typesOnly=typesOnly,
+                    callback=callback,
+                )
+            )
+            return d
 
         # choose iterator: base/children/subtree
         if scope == pureldap.LDAP_SCOPE_wholeSubtree:
@@ -301,15 +365,35 @@ class SearchByTreeWalkingMixin:
         # early-stop needs an iterator that supports cancellation, which the
         # current subtree/children mixin doesn't.
         matched = [0]
+        # DNs already visited, so aliases pointing back into the searched
+        # tree (or at each other) neither duplicate results nor loop.
+        seen = set()
+        aliases = []
 
         def _tryMatch(entry):
+            if entry.dn in seen:
+                return
+            seen.add(entry.dn)
+            if derefInSearching and entry.dn != self.dn and _isAlias(entry):
+                aliases.append(entry)
+                return
             if sizeLimit and matched[0] >= sizeLimit:
                 return
             if entry.match(filterObject):
                 matchCallback(entry)
                 matched[0] += 1
 
-        d = defer.maybeDeferred(iterator, callback=_tryMatch)
+        @defer.inlineCallbacks
+        def _walk():
+            yield iterator(callback=_tryMatch)
+            while aliases:
+                target = yield self._derefAlias(aliases.pop(0))
+                if scope == pureldap.LDAP_SCOPE_wholeSubtree:
+                    yield target.subtree(callback=_tryMatch)
+                else:
+                    _tryMatch(target)
+
+        d = _walk()
         if callback is None:
             d.addCallback(lambda _: results)
         else:
